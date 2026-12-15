@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> chooser;
     private static final int PICK = 42;
     private static final int REQ_AUDIO = 2;
+    static final int REQ_EXPORT = 77, REQ_IMPORT = 78;
     private boolean started = false;
     private YaWave ya;
     private boolean keepOn = false;
@@ -139,14 +140,14 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void setYa(String token, String key) {
-            SharedPreferences.Editor e = getSharedPreferences("kh", 0).edit();
+            SharedPreferences.Editor e = getSharedPreferences("kh_secret", 0).edit();
             if (token != null) e.putString("yw_token", token.trim());
             if (key != null) e.putString("yw_key", key.trim());
             e.apply();
         }
 
         @JavascriptInterface public String getYa() {
-            SharedPreferences p = getSharedPreferences("kh", 0);
+            SharedPreferences p = getSharedPreferences("kh_secret", 0);
             int tl = p.getString("yw_token", "").length(), kl = p.getString("yw_key", "").length();
             return (tl == 0 ? "0" : "1") + "," + (kl == 0 ? "0" : "1") + "," + tl + "," + kl;
         }
@@ -155,6 +156,29 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void waveMore(String id, String alb) { if (ya != null) ya.more(id, alb); }
         @JavascriptInterface public void waveFetch(String id) { if (ya != null) ya.fetch(id); }
         @JavascriptInterface public void waveFeedback(String type, String id, double sec) { if (ya != null) ya.feedback(type, id, sec); }
+
+        @JavascriptInterface public void exportSettings() {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("application/json");
+                    i.putExtra(Intent.EXTRA_TITLE, "RetroPlayers_backup.json");
+                    startActivityForResult(i, REQ_EXPORT);
+                } catch (Exception e) { android.widget.Toast.makeText(MainActivity.this, "Не удалось открыть выбор файла", android.widget.Toast.LENGTH_LONG).show(); }
+            });
+        }
+
+        @JavascriptInterface public void importSettings() {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    startActivityForResult(i, REQ_IMPORT);
+                } catch (Exception e) { android.widget.Toast.makeText(MainActivity.this, "Не удалось открыть выбор файла", android.widget.Toast.LENGTH_LONG).show(); }
+            });
+        }
 
         @JavascriptInterface public void savePrefs(String s) {
             getSharedPreferences("kh", 0).edit().putString("prefs", s).apply();
@@ -330,6 +354,14 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        SharedPreferences oldP = getSharedPreferences("kh", 0);
+        if (oldP.contains("yw_token") || oldP.contains("yw_key")) {
+            SharedPreferences.Editor se = getSharedPreferences("kh_secret", 0).edit();
+            se.putString("yw_token", oldP.getString("yw_token", ""));
+            se.putString("yw_key", oldP.getString("yw_key", ""));
+            se.apply();
+            oldP.edit().remove("yw_token").remove("yw_key").apply();
+        }
         keepOn = getSharedPreferences("kh", 0).getBoolean("keep", false);
         dimSec = getSharedPreferences("kh", 0).getInt("dim", 15);
         getWindow().setStatusBarColor(Color.parseColor("#8a0a1f"));
@@ -341,7 +373,7 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
-        ya = new YaWave(getCacheDir(), getSharedPreferences("kh", 0), code -> runOnUiThread(() -> web.evaluateJavascript(code, null)));
+        ya = new YaWave(getCacheDir(), getSharedPreferences("kh_secret", 0), code -> runOnUiThread(() -> web.evaluateJavascript(code, null)));
         web.addJavascriptInterface(new Bridge(), "Android");
         PlayerService.setCb(cmd -> runOnUiThread(() -> {
             if (!pageReady) { queuedCmd = cmd; return; }
@@ -390,7 +422,63 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void doExport(Uri uri) {
+        try {
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("app", "RetroPlayers");
+            o.put("version", 1);
+            org.json.JSONObject d = new org.json.JSONObject();
+            for (Map.Entry<String, ?> en : getSharedPreferences("kh", 0).getAll().entrySet()) {
+                if (en.getKey().startsWith("yw_")) continue;
+                d.put(en.getKey(), en.getValue());
+            }
+            o.put("data", d);
+            java.io.OutputStream os = getContentResolver().openOutputStream(uri, "wt");
+            os.write(o.toString(1).getBytes("UTF-8"));
+            os.close();
+            android.widget.Toast.makeText(this, "Настройки сохранены в файл", android.widget.Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            android.widget.Toast.makeText(this, "Не удалось сохранить файл", android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void doImport(Uri uri) {
+        try {
+            InputStream in = getContentResolver().openInputStream(uri);
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192]; int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
+            org.json.JSONObject o = new org.json.JSONObject(bo.toString("UTF-8"));
+            if (!"RetroPlayers".equals(o.optString("app"))) throw new Exception("bad");
+            org.json.JSONObject d = o.getJSONObject("data");
+            SharedPreferences.Editor e = getSharedPreferences("kh", 0).edit();
+            java.util.Iterator<String> it = d.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                if (k.startsWith("yw_")) continue;
+                Object v = d.get(k);
+                if (v instanceof Boolean) e.putBoolean(k, (Boolean) v);
+                else if (v instanceof Integer) e.putInt(k, (Integer) v);
+                else if (v instanceof Long) e.putLong(k, (Long) v);
+                else if (v instanceof String) e.putString(k, (String) v);
+            }
+            e.commit();
+            android.widget.Toast.makeText(this, "Настройки загружены", android.widget.Toast.LENGTH_LONG).show();
+            recreate();
+        } catch (Exception ex) {
+            android.widget.Toast.makeText(this, "Это не файл настроек RetroPlayers", android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
     @Override protected void onActivityResult(int req, int res, Intent data) {
+        if (req == REQ_EXPORT || req == REQ_IMPORT) {
+            if (res == Activity.RESULT_OK && data != null && data.getData() != null) {
+                if (req == REQ_EXPORT) doExport(data.getData()); else doImport(data.getData());
+            }
+            super.onActivityResult(req, res, data);
+            return;
+        }
         if (req == PICK && chooser != null) {
             chooser.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
             chooser = null;

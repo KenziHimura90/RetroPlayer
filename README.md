@@ -17,6 +17,30 @@
 - **Android:** откройте папку в Android Studio, дождитесь синхронизации Gradle и нажмите Run.
   Приложение собрано и запускалось из Android Studio; часть новых функций проверена только в браузере.
 
+## Самостоятельная сборка / Build it yourself
+
+### Вариант 1. Android Studio
+1. Установите [Android Studio](https://developer.android.com/studio) (JDK 17 входит в комплект).
+2. `File → Open` и выберите папку проекта, дождитесь синхронизации Gradle.
+3. Подключите телефон (включите «Отладку по USB») или запустите эмулятор и нажмите **Run**.
+4. Готовый APK: `Build → Build Bundle(s) / APK(s) → Build APK(s)`, файл появится в `app/build/outputs/apk/debug/`.
+
+### Вариант 2. Автоматически на GitHub (Actions)
+В репозитории есть `.github/workflows/build.yml`. Откройте вкладку **Actions → Build APK → Run workflow**.
+Через несколько минут внизу страницы запуска в разделе **Artifacts** появится `RetroPlayers-debug-apk` с APK.
+При публикации релиза (**Releases → Draft a new release → Publish**) APK прикрепляется к нему автоматически.
+
+### Вариант 3. Командная строка
+Нужны JDK 17, Android SDK (платформа 34) и Gradle 8.7:
+
+    gradle assembleDebug
+
+### Установка APK
+Скопируйте APK на телефон и откройте его. Android попросит разрешить установку из этого источника.
+Это отладочная сборка, подписанная ключом отладки; для магазинов нужна отдельная подписанная release-сборка.
+
+Требования: Android 7.0+ (minSdk 24).
+
 ## Структура / Structure
 - `app/` — Android-проект (WebView + служба воспроизведения), интерфейс — `app/src/main/assets/index.html`
 - `web/` — веб-версия и картинки

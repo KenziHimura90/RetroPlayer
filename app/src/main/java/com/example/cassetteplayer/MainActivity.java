@@ -325,6 +325,9 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean pageReady = false;
+    private String queuedCmd = null;
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         keepOn = getSharedPreferences("kh", 0).getBoolean("keep", false);
@@ -340,8 +343,11 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         ya = new YaWave(getCacheDir(), getSharedPreferences("kh", 0), code -> runOnUiThread(() -> web.evaluateJavascript(code, null)));
         web.addJavascriptInterface(new Bridge(), "Android");
-        PlayerService.setCb(cmd -> runOnUiThread(() ->
-            web.evaluateJavascript("window.hwCmd&&window.hwCmd('" + cmd + "')", null)));
+        PlayerService.setCb(cmd -> runOnUiThread(() -> {
+            if (!pageReady) { queuedCmd = cmd; return; }
+            web.resumeTimers();
+            web.evaluateJavascript("window.hwCmd&&window.hwCmd('" + cmd + "')", null);
+        }));
         if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
@@ -357,6 +363,11 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView v, String url) {
+                pageReady = true;
+                final String q = queuedCmd; queuedCmd = null;
+                if (q != null) v.postDelayed(() -> v.evaluateJavascript("window.hwCmd&&window.hwCmd('" + q + "')", null), 900);
+            }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 WebResourceResponse x = serve(r);
                 return x != null ? x : super.shouldInterceptRequest(v, r);

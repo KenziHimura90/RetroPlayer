@@ -7,6 +7,7 @@ import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.*;
+import android.view.KeyEvent;
 
 public class PlayerService extends Service {
     public interface Cb { void onCmd(String cmd); }
@@ -31,7 +32,7 @@ public class PlayerService extends Service {
         if (c != null && pending != null) {
             String p = pending;
             pending = null;
-            if (SystemClock.elapsedRealtime() - pendingAt < 15000) c.onCmd(p);
+            if (SystemClock.elapsedRealtime() - pendingAt < 60000) c.onCmd(p);
         }
     }
 
@@ -59,6 +60,9 @@ public class PlayerService extends Service {
             @Override public void onFastForward() { send("seek:+10000"); }
             @Override public void onRewind() { send("seek:-10000"); }
         });
+        session.setMediaButtonReceiver(PendingIntent.getBroadcast(this, 0,
+            new Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(new ComponentName(this, MediaButtonReceiver.class)),
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         session.setActive(true);
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "retroplayers:play");
@@ -71,12 +75,35 @@ public class PlayerService extends Service {
 
     private void send(String c) {
         if (cb != null) cb.onCmd(c);
-        else { pending = c; pendingAt = SystemClock.elapsedRealtime(); }
+        else {
+            pending = c; pendingAt = SystemClock.elapsedRealtime();
+            if (c.equals("play") || c.equals("toggle") || c.equals("next") || c.equals("prev")) {
+                try {
+                    startActivity(new Intent(this, MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                } catch (Exception e) { }
+            }
+        }
+    }
+
+    private void onKey(KeyEvent ev) {
+        if (ev == null || ev.getAction() != KeyEvent.ACTION_DOWN || ev.getRepeatCount() > 0) return;
+        switch (ev.getKeyCode()) {
+            case KeyEvent.KEYCODE_MEDIA_PLAY: send("play"); break;
+            case KeyEvent.KEYCODE_MEDIA_PAUSE: send("pause"); break;
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case KeyEvent.KEYCODE_HEADSETHOOK: send("toggle"); break;
+            case KeyEvent.KEYCODE_MEDIA_NEXT: send("next"); break;
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS: send("prev"); break;
+            case KeyEvent.KEYCODE_MEDIA_STOP: send("stop"); break;
+            default: break;
+        }
     }
 
     @Override public int onStartCommand(Intent i, int f, int id) {
         String a = i == null ? null : i.getAction();
-        if ("reshow".equals(a)) refresh(true);
+        if (Intent.ACTION_MEDIA_BUTTON.equals(a)) onKey((KeyEvent) i.getParcelableExtra(Intent.EXTRA_KEY_EVENT));
+        else if ("reshow".equals(a)) refresh(true);
         else if (a != null) send(a);
         return START_NOT_STICKY;
     }

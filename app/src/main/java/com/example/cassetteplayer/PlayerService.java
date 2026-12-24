@@ -18,6 +18,7 @@ public class PlayerService extends Service {
     static String pTitle = "RetroPlayers";
     static boolean pPlaying = false;
     static long pPos = 0, pDur = 0;
+    static int pTheme = 0, wTheme = -1;
     private static final String CH = "player";
     private MediaSession session;
     private PowerManager.WakeLock wl;
@@ -37,9 +38,28 @@ public class PlayerService extends Service {
     }
 
     static void push(String t, boolean playing, long pos, long dur) {
+        if (t != null && t.length() > 2 && t.charAt(0) == '\u0001') {
+            int e = t.indexOf('\u0001', 1);
+            if (e > 0) {
+                try { pTheme = Integer.parseInt(t.substring(1, e)); } catch (Exception x) { }
+                t = t.substring(e + 1);
+            }
+        }
         boolean full = !t.equals(pTitle) || playing != pPlaying || dur != pDur;
         pTitle = t; pPlaying = playing; pPos = pos; pDur = dur;
-        if (inst != null) inst.refresh(full);
+        if (inst != null) {
+            inst.refresh(full);
+            if (full || pTheme != wTheme) inst.saveWidget(true);
+        }
+    }
+
+    private void saveWidget(boolean playingNow) {
+        try {
+            wTheme = pTheme;
+            getSharedPreferences(RetroWidget.PREF, 0).edit()
+                .putString("t", pTitle).putBoolean("p", playingNow && pPlaying).putInt("th", pTheme).apply();
+            RetroWidget.refresh(this);
+        } catch (Exception e) { }
     }
 
     @Override public void onCreate() {
@@ -67,7 +87,7 @@ public class PlayerService extends Service {
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "retroplayers:play");
         IntentFilter nf = new IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(noisy, nf, Context.RECEIVER_EXPORTED);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(noisy, nf, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(noisy, nf);
         startAsFg();
         refresh(true);
@@ -159,6 +179,10 @@ public class PlayerService extends Service {
 
     @Override public void onDestroy() {
         inst = null;
+        try {
+            getSharedPreferences(RetroWidget.PREF, 0).edit().putBoolean("p", false).apply();
+            RetroWidget.refresh(this);
+        } catch (Exception e) { }
         try { unregisterReceiver(noisy); } catch (Exception e) { }
         session.setActive(false);
         session.release();

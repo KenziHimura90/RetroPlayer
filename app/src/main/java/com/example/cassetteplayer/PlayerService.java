@@ -179,6 +179,7 @@ public class PlayerService extends Service {
 
     @Override public void onDestroy() {
         inst = null;
+        NativePlayer.drop();
         try {
             getSharedPreferences(RetroWidget.PREF, 0).edit().putBoolean("p", false).apply();
             RetroWidget.refresh(this);

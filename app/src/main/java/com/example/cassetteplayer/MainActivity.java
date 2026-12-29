@@ -152,6 +152,16 @@ public class MainActivity extends Activity {
             return (tl == 0 ? "0" : "1") + "," + (kl == 0 ? "0" : "1") + "," + tl + "," + kl;
         }
 
+        @JavascriptInterface public void nsrc(String u) { NativePlayer.get(MainActivity.this).src(u); }
+        @JavascriptInterface public void nplay() { NativePlayer.get(MainActivity.this).play(); }
+        @JavascriptInterface public void npause() { NativePlayer.get(MainActivity.this).pause(); }
+        @JavascriptInterface public void nstop() { NativePlayer.get(MainActivity.this).stop(); }
+        @JavascriptInterface public void nseek(int ms) { NativePlayer.get(MainActivity.this).seek(ms); }
+        @JavascriptInterface public void nvol(double v) { NativePlayer.get(MainActivity.this).vol(v); }
+        @JavascriptInterface public void neq(String s) { NativePlayer.get(MainActivity.this).eq(s); }
+        @JavascriptInterface public int npos() { return NativePlayer.get(MainActivity.this).pos(); }
+        @JavascriptInterface public int ndur() { return NativePlayer.get(MainActivity.this).dur(); }
+
         @JavascriptInterface public void waveStart() { if (ya != null) ya.start(); }
         @JavascriptInterface public void waveMore(String id, String alb) { if (ya != null) ya.more(id, alb); }
         @JavascriptInterface public void waveFetch(String id) { if (ya != null) ya.fetch(id); }
@@ -375,6 +385,7 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         ya = new YaWave(getCacheDir(), getSharedPreferences("kh_secret", 0), code -> runOnUiThread(() -> web.evaluateJavascript(code, null)));
         web.addJavascriptInterface(new Bridge(), "Android");
+        NativePlayer.get(this).setEv(name -> runOnUiThread(() -> { web.resumeTimers(); web.evaluateJavascript("window.__np&&window.__np('" + name + "')", null); }));
         PlayerService.setCb(cmd -> runOnUiThread(() -> {
             if (!pageReady) { queuedCmd = cmd; return; }
             web.resumeTimers();
@@ -490,7 +501,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         PlayerService.setCb(null);
-        if (isFinishing()) stopService(new Intent(this, PlayerService.class));
+        if (isFinishing()) { NativePlayer.drop(); stopService(new Intent(this, PlayerService.class)); }
+        else NativePlayer.get(this).setEv(null);
         super.onDestroy();
     }
 }

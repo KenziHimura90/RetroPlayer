@@ -3,7 +3,7 @@ def sharedKs = file('../keystore/retroplayers.p12')
 android{
  namespace 'com.example.cassetteplayer'
  compileSdk 34
- defaultConfig{applicationId 'com.example.cassetteplayer';minSdk 24;targetSdk 34;versionCode (((System.currentTimeMillis() - 1767225600000L) / 60000L) as int);versionName '3.0'}
+ defaultConfig{applicationId 'com.example.cassetteplayer';minSdk 24;targetSdk 34;versionCode (((System.currentTimeMillis() - 1767225600000L) / 60000L) as int);versionName '3.1'}
  signingConfigs{shared{storeFile file('../keystore/retroplayers.p12');storePassword 'retroplayers';keyAlias 'retroplayers';keyPassword 'retroplayers';storeType 'pkcs12'}}
  buildTypes{
   debug{if(sharedKs.exists()) signingConfig signingConfigs.shared}
